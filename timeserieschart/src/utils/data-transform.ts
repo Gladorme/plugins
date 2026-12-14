@@ -18,7 +18,7 @@ import type {
   TimeSeriesOption,
   StepOptions,
 } from '@perses-dev/components';
-import { OPTIMIZED_MODE_SERIES_LIMIT, getCommonTimeScale } from '@perses-dev/components';
+import { OPTIMIZED_MODE_SERIES_LIMIT, getCommonTimeScale, getTimeSeriesValues } from '@perses-dev/components';
 import type { useTimeSeriesQueries, PanelData } from '@perses-dev/plugin-system';
 import type { Exemplar, Labels, TimeScale, TimeSeries, TimeSeriesData, TimeSeriesValueTuple } from '@perses-dev/spec';
 import type { YAXisComponentOption } from 'echarts';
@@ -83,6 +83,50 @@ export interface ExemplarChartData {
 export function getCommonTimeScaleForQueries(queries: Array<PanelData<TimeSeriesData>>): TimeScale | undefined {
   const seriesData = queries.map((query) => query.data);
   return getCommonTimeScale(seriesData);
+}
+
+/**
+ * Returns the values of a series on the common time scale of the chart, like getTimeSeriesValues.
+ * A series that already has one sample per step of the time scale (e.g. a Prometheus range query without gaps)
+ * is returned as is: copying it would allocate one tuple per sample, which adds up to gigabytes with tens of
+ * thousands of series.
+ */
+export function getAlignedTimeSeriesValues(series: TimeSeries, timeScale: TimeScale): TimeSeriesValueTuple[] {
+  // Walk the time scale like getTimeSeriesValues, so the values are only reused when it would return the same
+  // timestamps and values.
+  let timestamp = timeScale.startMs;
+  for (const [sampleTimestamp] of series.values) {
+    if (sampleTimestamp !== timestamp) {
+      return getTimeSeriesValues(series, timeScale);
+    }
+    timestamp += timeScale.stepMs;
+  }
+  // getTimeSeriesValues fills the end of the time scale with null samples.
+  return timestamp > timeScale.endMs ? series.values : getTimeSeriesValues(series, timeScale);
+}
+
+const typedDatasetSources = new WeakMap<TimeSeriesValueTuple[], Float64Array>();
+
+/**
+ * Converts time series values to an ECharts dataset source: a typed array of [timestamp, value] pairs, where a
+ * null value is NaN, the value ECharts uses for missing data.
+ *
+ * ECharts deep-clones array sources twice on every setOption and keeps both copies, while it uses typed arrays as
+ * is. With tens of thousands of series, these copies exhaust the memory of the browser tab.
+ * The conversion is cached per values array, so selecting series in the legend does not convert them again.
+ */
+export function getTypedDatasetSource(values: TimeSeriesValueTuple[]): Float64Array {
+  const cached = typedDatasetSources.get(values);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const source = new Float64Array(values.length * 2);
+  values.forEach(([timestamp, value], index) => {
+    source[index * 2] = timestamp;
+    source[index * 2 + 1] = value ?? NaN;
+  });
+  typedDatasetSources.set(values, source);
+  return source;
 }
 
 /**

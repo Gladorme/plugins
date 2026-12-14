@@ -12,7 +12,7 @@
 // limitations under the License.
 
 import type * as ComponentsModule from '@perses-dev/components';
-import { ChartsProvider, testChartsTheme, getTimeSeriesValues } from '@perses-dev/components';
+import { ChartsProvider, testChartsTheme } from '@perses-dev/components';
 import type * as DashboardsModule from '@perses-dev/dashboards';
 import type { AnnotationSpecWithData } from '@perses-dev/dashboards';
 import type * as PluginSystemModule from '@perses-dev/plugin-system';
@@ -27,6 +27,8 @@ import { useCallback, useState } from 'react';
 import { VirtuosoMockContext } from 'react-virtuoso';
 
 import { MOCK_TIME_SERIES_DATA_MULTIVALUE, MOCK_TIME_SERIES_EXEMPLARS } from './test/mock-query-results';
+import type * as DataTransformModule from './utils/data-transform';
+import { getAlignedTimeSeriesValues } from './utils/data-transform';
 
 // jsdom has no canvas, so ECharts cannot render. Capture the option passed to
 // the EChart component so tests can assert on the resulting series config.
@@ -37,7 +39,6 @@ vi.mock('@perses-dev/components', async (importOriginal) => {
   const actual = await importOriginal<typeof ComponentsModule>();
   return {
     ...actual,
-    getTimeSeriesValues: vi.fn(actual.getTimeSeriesValues),
     EChart: (props: { option: EChartsCoreOption }): ReactElement => {
       lastChartOption.current = props.option;
       return <div data-testid="echart-mock" />;
@@ -54,6 +55,12 @@ vi.mock('@perses-dev/dashboards', async (importOriginal) => ({
   ...(await importOriginal<typeof DashboardsModule>()),
   usePanelAnnotationsWithData: (): AnnotationSpecWithData[] => [],
 }));
+
+// Counts the passes over the samples of each series.
+vi.mock('./utils/data-transform', async (importOriginal) => {
+  const actual = await importOriginal<typeof DataTransformModule>();
+  return { ...actual, getAlignedTimeSeriesValues: vi.fn(actual.getAlignedTimeSeriesValues) };
+});
 
 vi.mock('@perses-dev/plugin-system', async (importOriginal) => {
   const original = await importOriginal<typeof PluginSystemModule>();
@@ -164,7 +171,7 @@ describe('TimeSeriesChartPanel', () => {
   };
 
   it('reuses prepared data when dashboard hover recreates query wrappers', () => {
-    vi.mocked(getTimeSeriesValues).mockClear();
+    vi.mocked(getAlignedTimeSeriesValues).mockClear();
     vi.mocked(getCalculations).mockClear();
     renderPanel(
       { ...MOCK_TIME_SERIES_DATA_MULTIVALUE, exemplars: MOCK_TIME_SERIES_EXEMPLARS },
@@ -173,14 +180,14 @@ describe('TimeSeriesChartPanel', () => {
         legend: { position: 'right', mode: 'list', values: ['mean'] },
       },
     );
-    const samplePasses = vi.mocked(getTimeSeriesValues).mock.calls.length;
+    const samplePasses = vi.mocked(getAlignedTimeSeriesValues).mock.calls.length;
     const calculationPasses = vi.mocked(getCalculations).mock.calls.length;
     const initialOption = lastChartOption.current;
     expect(samplePasses).toBe(MOCK_TIME_SERIES_DATA_MULTIVALUE.series.length);
     expect(calculationPasses).toBe(samplePasses);
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Panel' }));
     fireEvent.mouseLeave(screen.getByRole('button', { name: 'Hovered panel' }));
-    expect(getTimeSeriesValues).toHaveBeenCalledTimes(samplePasses);
+    expect(getAlignedTimeSeriesValues).toHaveBeenCalledTimes(samplePasses);
     expect(getCalculations).toHaveBeenCalledTimes(calculationPasses);
     expect(lastChartOption.current).toBe(initialOption);
   });
@@ -226,15 +233,7 @@ describe('TimeSeriesChartPanel', () => {
     rerenderPanel({ queryResults: [{ definition: TEST_QUERY_DEFINITION, data: updatedData }] });
     expect(lastChartOption.current).toMatchObject({
       xAxis: { max: 2000 },
-      dataset: [
-        {
-          source: [
-            [0, 1],
-            [1000, 2],
-            [2000, 3],
-          ],
-        },
-      ],
+      dataset: [{ source: Float64Array.of(0, 1, 1000, 2, 2000, 3) }],
       series: [
         { type: 'line' },
         { type: 'scatter', data: [{ value: [2000, 3], exemplar: { labels: { trace_id: 'new' } } }] },
@@ -254,9 +253,9 @@ describe('TimeSeriesChartPanel', () => {
     rerenderPanel({ queryResults: [{ data: second, definition: TEST_QUERY_DEFINITION }] });
     expect(lastChartOption.current?.series).toHaveLength(1);
     expect(screen.queryByText('first')).not.toBeInTheDocument();
-    vi.mocked(getTimeSeriesValues).mockClear();
+    vi.mocked(getAlignedTimeSeriesValues).mockClear();
     rerenderPanel({ queryResults: [{ data: second, definition: { ...TEST_QUERY_DEFINITION } }] });
-    expect(getTimeSeriesValues).toHaveBeenCalledTimes(1);
+    expect(getAlignedTimeSeriesValues).toHaveBeenCalledTimes(1);
     rerenderPanel({ queryResults: [] });
     expect(screen.queryByText('second')).not.toBeInTheDocument();
   });
@@ -384,13 +383,13 @@ describe('TimeSeriesChartPanel', () => {
   });
 
   it('reuses sample arrays and legend statistics when selecting series', () => {
-    vi.mocked(getTimeSeriesValues).mockClear();
+    vi.mocked(getAlignedTimeSeriesValues).mockClear();
     vi.mocked(getCalculations).mockClear();
     renderPanel(MOCK_TIME_SERIES_DATA_MULTIVALUE, {
       ...TEST_TIME_SERIES_PANEL.spec,
       legend: { position: 'right', mode: 'list', values: ['mean'] },
     });
-    const samplePasses = vi.mocked(getTimeSeriesValues).mock.calls.length;
+    const samplePasses = vi.mocked(getAlignedTimeSeriesValues).mock.calls.length;
     const calculationPasses = vi.mocked(getCalculations).mock.calls.length;
     expect(samplePasses).toBe(MOCK_TIME_SERIES_DATA_MULTIVALUE.series.length);
     expect(calculationPasses).toBe(MOCK_TIME_SERIES_DATA_MULTIVALUE.series.length);
@@ -398,7 +397,7 @@ describe('TimeSeriesChartPanel', () => {
     const item = getLegendByName(MOCK_TIME_SERIES_DATA_MULTIVALUE.series[0]?.name);
     userEvent.click(item);
     expect(item).toHaveClass('Mui-selected');
-    expect(getTimeSeriesValues).toHaveBeenCalledTimes(samplePasses);
+    expect(getAlignedTimeSeriesValues).toHaveBeenCalledTimes(samplePasses);
     expect(getCalculations).toHaveBeenCalledTimes(calculationPasses);
   });
 

@@ -31,7 +31,6 @@ import {
   getFormattedMultipleYAxesLayout,
   DEFAULT_LEGEND,
   formatValue,
-  getTimeSeriesValues,
 } from '@perses-dev/components';
 import { usePanelAnnotationsWithData } from '@perses-dev/dashboards';
 import type { PanelProps, CalculationType } from '@perses-dev/plugin-system';
@@ -60,6 +59,7 @@ import type { TimeSeriesAnnotation } from './utils/annotation';
 import { convertAnnotationToTimeSeriesAnnotation } from './utils/annotation';
 import type { ExemplarChartData } from './utils/data-transform';
 import {
+  getAlignedTimeSeriesValues,
   getTimeSeries,
   getCommonTimeScaleForQueries,
   convertPanelYAxis,
@@ -172,7 +172,7 @@ function TimeSeriesChartPanelComponent(props: TimeSeriesChartProps): ReactElemen
       ? queryResults.map((result, queryIndex) => {
           const querySettings = settingsByQuery.get(queryIndex);
           const series = result.data.series.map((timeSeries) => {
-            const baseValues = getTimeSeriesValues(timeSeries, commonScale);
+            const baseValues = getAlignedTimeSeriesValues(timeSeries, commonScale);
             const values = querySettings?.negativeY
               ? baseValues.map(([t, v]): TimeSeriesValueTuple => [t, v === null ? null : -v])
               : baseValues;

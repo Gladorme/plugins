@@ -11,9 +11,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { getFormattedMultipleYAxes } from '@perses-dev/components';
+import { getFormattedMultipleYAxes, getTimeSeriesValues } from '@perses-dev/components';
 import type { LegacyTimeSeries } from '@perses-dev/components';
-import type { TimeScale } from '@perses-dev/spec';
+import type { TimeScale, TimeSeries, TimeSeriesValueTuple } from '@perses-dev/spec';
 
 import type { TimeSeriesChartVisualOptions, TimeSeriesChartYAxisOptions } from '../time-series-chart-model';
 import type { ExemplarChartData } from './data-transform';
@@ -23,8 +23,10 @@ import {
   centeredZeroExtent,
   convertPercentThreshold,
   convertPanelYAxis,
+  getAlignedTimeSeriesValues,
   getExemplarSeries,
   getTimeSeries,
+  getTypedDatasetSource,
   roundDown,
   roundUp,
 } from './data-transform';
@@ -409,5 +411,81 @@ describe('automatic point markers', () => {
   ] as const)('renders markers for %i visible series with showPoints=%s: %s', (count, showPoints, expected) => {
     const series = getTimeSeries('id', 0, 'name', { showPoints }, scale, '#000000', undefined, undefined, count);
     expect(series).toHaveProperty('showSymbol', expected);
+  });
+});
+
+function toSeries(values: TimeSeriesValueTuple[]): TimeSeries {
+  return { name: 'series', values };
+}
+
+describe('getAlignedTimeSeriesValues', () => {
+  const timeScale: TimeScale = { startMs: 1000, endMs: 4000, stepMs: 1000, rangeMs: 3000 };
+
+  it('returns the values as is when there is one sample per step of the time scale', () => {
+    const aligned = toSeries([
+      [1000, 1],
+      [2000, null],
+      [3000, 3],
+      [4000, 4],
+    ]);
+    expect(getAlignedTimeSeriesValues(aligned, timeScale)).toBe(aligned.values);
+  });
+
+  it.each([
+    [
+      'a missing sample',
+      [
+        [1000, 1],
+        [3000, 3],
+        [4000, 4],
+      ],
+    ],
+    [
+      'missing samples at the start',
+      [
+        [3000, 3],
+        [4000, 4],
+      ],
+    ],
+    [
+      'missing samples at the end',
+      [
+        [1000, 1],
+        [2000, 2],
+      ],
+    ],
+    [
+      'a sample between two steps',
+      [
+        [1000, 1],
+        [2500, 2],
+        [3000, 3],
+        [4000, 4],
+      ],
+    ],
+    ['no samples', []],
+  ] as Array<[string, TimeSeriesValueTuple[]]>)('aligns the values like getTimeSeriesValues with %s', (_, values) => {
+    const unaligned = toSeries(values);
+    const result = getAlignedTimeSeriesValues(unaligned, timeScale);
+    expect(result).not.toBe(unaligned.values);
+    expect(result).toEqual(getTimeSeriesValues(unaligned, timeScale));
+  });
+});
+
+describe('getTypedDatasetSource', () => {
+  it('flattens the samples into [timestamp, value] pairs with NaN for null values', () => {
+    expect(
+      getTypedDatasetSource([
+        [1000, 1.5],
+        [2000, null],
+        [3000, -Infinity],
+      ]),
+    ).toEqual(Float64Array.of(1000, 1.5, 2000, NaN, 3000, -Infinity));
+  });
+
+  it('converts the same values array only once', () => {
+    const values: TimeSeriesValueTuple[] = [[1000, 1]];
+    expect(getTypedDatasetSource(values)).toBe(getTypedDatasetSource(values));
+    expect(getTypedDatasetSource([[1000, 1]])).not.toBe(getTypedDatasetSource(values));
   });
 });

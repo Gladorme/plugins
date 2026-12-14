@@ -159,12 +159,12 @@ describe('TimeSeriesChartBase performance', () => {
     expect(chart.resize).toHaveBeenLastCalledWith({ width: 800, height: 400 });
   });
 
-  it('reuses datasets across axis updates and preserves null samples without copying them', () => {
+  it('reuses datasets across axis updates and passes samples as typed arrays, null samples as NaN', () => {
     const chart = mockChart();
     const { rerender } = render(chartElement({ exemplars: EXEMPLARS }));
     const initialOption = chart.setOption.mock.calls[0]?.[0];
-    expect(initialOption.dataset[0].source).toBe(DATA[0]?.values);
-    expect(initialOption.dataset[0].source[0]).toEqual([0, null]);
+    // ECharts deep-clones array sources on every setOption, but keeps typed arrays as is.
+    expect(initialOption.dataset[0].source).toEqual(Float64Array.of(0, NaN, 1000, 2));
 
     rerender(chartElement({ exemplars: EXEMPLARS, yAxis: { max: 10 } }));
     const updatedOption = chart.setOption.mock.calls.at(-1)?.[0];
@@ -183,6 +183,12 @@ describe('TimeSeriesChartBase performance', () => {
     rerender(chartElement({ exemplars: refreshedExemplars, yAxis: { max: 10 } }));
     const refreshedOption = chart.setOption.mock.calls.at(-1)?.[0];
     expect(refreshedOption.dataset).toBe(initialOption.dataset);
+
+    // A new data array (e.g. after a legend selection) reuses the converted samples of unchanged series.
+    rerender(chartElement({ data: [...DATA], exemplars: refreshedExemplars, yAxis: { max: 10 } }));
+    const reselectedOption = chart.setOption.mock.calls.at(-1)?.[0];
+    expect(reselectedOption.dataset).not.toBe(initialOption.dataset);
+    expect(reselectedOption.dataset[0].source).toBe(initialOption.dataset[0].source);
     expect(refreshedOption.series[1].data[0]).toMatchObject({
       value: [1000, 3],
       exemplar: { labels: { trace_id: 'trace-2' } },

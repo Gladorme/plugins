@@ -27,6 +27,10 @@ Exemplar diamonds remain visible for selected series regardless of the point-mar
 reuses prepared samples, statistics, and exemplar markers; hovering or pinning exemplar tooltips does not resize
 the chart or rebuild its datasets.
 
+Samples are passed to ECharts as typed arrays, which it does not copy, and the samples of a series are only copied
+when they must be aligned on the time scale of the chart (gaps, or queries with different steps). This keeps the
+memory used by panels with tens of thousands of series down.
+
 ## Development
 
 ### Setup

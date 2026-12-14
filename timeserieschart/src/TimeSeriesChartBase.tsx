@@ -75,7 +75,12 @@ import { useResizeObserver } from 'use-resize-observer';
 import { ANNOTATION_Y_AXIS, AnnotationTooltip, buildAnnotationSeries } from './annotations/AnnotationTooltip';
 import type { TimeSeriesAnnotation } from './utils/annotation';
 import type { ExemplarChartData } from './utils/data-transform';
-import { EXEMPLAR_SERIES_ID_PREFIX, EXEMPLAR_SYMBOL_SIZE, getExemplarSeries } from './utils/data-transform';
+import {
+  EXEMPLAR_SERIES_ID_PREFIX,
+  EXEMPLAR_SYMBOL_SIZE,
+  getExemplarSeries,
+  getTypedDatasetSource,
+} from './utils/data-transform';
 import { createTimezoneAwareAxisFormatter } from './utils/timezone-formatter';
 
 registerECharts([
@@ -334,8 +339,7 @@ export const TimeSeriesChartBase = forwardRef<ChartInstance, TimeChartProps>(fun
       data?.map((series, index) => ({
         id: index,
         dimensions: ['time', 'value'],
-        // ECharts treats null as missing data; no per-point conversion/copy is needed.
-        source: series.values,
+        source: getTypedDatasetSource(series.values),
       })) ?? [],
     [data],
   );
